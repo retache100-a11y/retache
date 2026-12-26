@@ -74,6 +74,7 @@
       <p style="color:var(--texto-suave); font-size:14px; text-align:center; padding:20px;">Aún no hay mensajes. Contacta al transportista para coordinar.</p>
       {% endfor %}
     </div>
+    {% if sesion %}
     <form action="/mensajes/enviar" method="POST" style="display:flex; gap:8px;">
       <input type="hidden" name="carga_id" value="{{ carga.id }}">
       <input type="hidden" name="remitente_tipo" value="{{ sesion.tipo }}">
@@ -81,6 +82,11 @@
       <input type="text" name="contenido" placeholder="Escribe un mensaje..." style="flex:1;" required>
       <button type="submit" class="btn btn-primary">Enviar</button>
     </form>
+    {% else %}
+    <div class="alerta-amber" style="text-align:center;">
+      Para contactar y coordinar este flete, <a href="/login">inicia sesión</a> o <a href="/empresas/registro">regístrate gratis</a>.
+    </div>
+    {% endif %}
   </div>
 </div>
 {% endblock %}
