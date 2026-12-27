@@ -13,7 +13,7 @@ from database import get_db
 from models import Carga, EstadoCarga
 from auth import get_sesion_actual
 
-CONEKTA_API_KEY = "key_o2pOyk863t04xcvxeZtDXyz"
+CONEKTA_API_KEY = os.environ.get("CONEKTA_API_KEY", "")
 CONEKTA_BASE_URL = "https://api.conekta.io"
 HEADERS = {
     "Accept": "application/vnd.conekta-v2.1.0+json",
