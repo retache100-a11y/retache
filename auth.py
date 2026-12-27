@@ -6,7 +6,7 @@ from fastapi import Request, HTTPException
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 import hashlib
 
-SECRET_KEY = "retache-secret-key-2025-zamora-michoacan"
+SECRET_KEY = os.environ.get("SECRET_KEY", "clave-local-solo-para-desarrollo")
 serializer = URLSafeTimedSerializer(SECRET_KEY)
 
 
