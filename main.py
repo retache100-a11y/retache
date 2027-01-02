@@ -247,18 +247,25 @@ async def detalle_carga(request: Request, carga_id: int, db: Session = Depends(g
 @app.post("/cargas/{carga_id}/asignar")
 async def asignar_transportista(
     carga_id: int,
-    transportista_id: int = Form(...),
+    request: Request,
     db: Session = Depends(get_db),
 ):
+    sesion = get_sesion_actual(request)
+    if not sesion or sesion.get("tipo") != "transportista":
+        return RedirectResponse(url="/login", status_code=303)
+
     carga = db.query(Carga).filter(Carga.id == carga_id).first()
     if not carga:
         raise HTTPException(status_code=404, detail="Carga no encontrada")
-    transportista = db.query(Transportista).filter(Transportista.id == transportista_id).first()
+    if carga.transportista_id:
+        return RedirectResponse(url=f"/cargas/{carga_id}", status_code=303)
+
+    transportista = db.query(Transportista).filter(Transportista.id == sesion["id"]).first()
     if not transportista:
-        raise HTTPException(status_code=404, detail="Transportista no encontrado")
+        return RedirectResponse(url="/login", status_code=303)
     if not transportista.carta_porte_habilitada:
         raise HTTPException(status_code=403, detail="El transportista no tiene documentos en regla.")
-    carga.transportista_id = transportista_id
+    carga.transportista_id = transportista.id
     carga.estado = EstadoCarga.asignada
     carga.fecha_asignacion = datetime.utcnow()
     transportista.disponible = False
@@ -299,14 +306,28 @@ async def ajustar_tarifa(
 
 @app.post("/mensajes/enviar")
 async def enviar_mensaje(
+    request: Request,
     carga_id: int = Form(...),
     contenido: str = Form(...),
-    remitente_tipo: str = Form(...),
-    remitente_id: int = Form(...),
     db: Session = Depends(get_db),
 ):
+    sesion = get_sesion_actual(request)
+    if not sesion or sesion.get("tipo") not in ("transportista", "empresa"):
+        return RedirectResponse(url="/login", status_code=303)
+
     if not contenido.strip():
-        raise HTTPException(status_code=400, detail="El mensaje no puede estar vacío.")
+        return RedirectResponse(url=f"/cargas/{carga_id}", status_code=303)
+
+    carga = db.query(Carga).filter(Carga.id == carga_id).first()
+    if not carga:
+        raise HTTPException(status_code=404, detail="Carga no encontrada")
+
+    remitente_tipo = sesion["tipo"]
+    remitente_id = sesion["id"]
+
+    if remitente_tipo == "empresa" and carga.empresa_id != remitente_id:
+        return RedirectResponse(url=f"/cargas/{carga_id}", status_code=303)
+
     nuevo_mensaje = Mensaje(
         carga_id=carga_id,
         contenido=contenido.strip(),
@@ -315,22 +336,30 @@ async def enviar_mensaje(
     )
     db.add(nuevo_mensaje)
 
-    carga = db.query(Carga).filter(Carga.id == carga_id).first()
-    if carga:
-        if remitente_tipo == "transportista":
-            t = db.query(Transportista).filter(Transportista.id == remitente_id).first()
-            nombre = f"{t.nombre} {t.apellidos}" if t else "un transportista"
+    if remitente_tipo == "transportista":
+        t = db.query(Transportista).filter(Transportista.id == remitente_id).first()
+        nombre = f"{t.nombre} {t.apellidos}" if t else "un transportista"
+        db.add(Notificacion(
+            empresa_id=carga.empresa_id,
+            titulo=f"Nuevo mensaje de {nombre}",
+            mensaje=contenido.strip()[:100],
+            url=f"/cargas/{carga_id}",
+        ))
+    elif remitente_tipo == "empresa":
+        ids_transportistas = {
+            m.remitente_transportista_id
+            for m in db.query(Mensaje).filter(
+                Mensaje.carga_id == carga_id,
+                Mensaje.remitente_transportista_id != None,
+            ).all()
+        }
+        if carga.transportista_id:
+            ids_transportistas.add(carga.transportista_id)
+        e = db.query(Empresa).filter(Empresa.id == remitente_id).first()
+        nombre = e.razon_social if e else "una empresa"
+        for tid in ids_transportistas:
             db.add(Notificacion(
-                empresa_id=carga.empresa_id,
-                titulo=f"Nuevo mensaje de {nombre}",
-                mensaje=contenido.strip()[:100],
-                url=f"/cargas/{carga_id}",
-            ))
-        elif remitente_tipo == "empresa" and carga.transportista_id:
-            e = db.query(Empresa).filter(Empresa.id == remitente_id).first()
-            nombre = e.razon_social if e else "una empresa"
-            db.add(Notificacion(
-                transportista_id=carga.transportista_id,
+                transportista_id=tid,
                 titulo=f"Nuevo mensaje de {nombre}",
                 mensaje=contenido.strip()[:100],
                 url=f"/cargas/{carga_id}",
